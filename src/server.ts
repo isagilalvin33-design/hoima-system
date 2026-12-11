@@ -2,6 +2,7 @@ import "./lib/error-capture";
 
 import { consumeLastCapturedError } from "./lib/error-capture";
 import { renderErrorPage } from "./lib/error-page";
+import { SUPABASE_PUBLISHABLE_KEY, SUPABASE_URL } from "./lib/supabase-config";
 
 type ServerEntry = {
   fetch: (request: Request, env: unknown, ctx: unknown) => Promise<Response> | Response;
@@ -25,14 +26,16 @@ function hydrateBackendEnv(env: unknown) {
     readRuntimeEnv(env, "SUPABASE_URL") ??
     readRuntimeEnv(env, "VITE_SUPABASE_URL") ??
     process.env.SUPABASE_URL ??
-    process.env.VITE_SUPABASE_URL;
+    process.env.VITE_SUPABASE_URL ??
+    SUPABASE_URL;
   const publishableKey =
     readRuntimeEnv(env, "SUPABASE_PUBLISHABLE_KEY") ??
     readRuntimeEnv(env, "VITE_SUPABASE_PUBLISHABLE_KEY") ??
     readRuntimeEnv(env, "VITE_SUPABASE_ANON_KEY") ??
     process.env.SUPABASE_PUBLISHABLE_KEY ??
     process.env.VITE_SUPABASE_PUBLISHABLE_KEY ??
-    process.env.VITE_SUPABASE_ANON_KEY;
+    process.env.VITE_SUPABASE_ANON_KEY ??
+    SUPABASE_PUBLISHABLE_KEY;
 
   writeProcessEnv("SUPABASE_URL", supabaseUrl);
   writeProcessEnv("VITE_SUPABASE_URL", supabaseUrl);

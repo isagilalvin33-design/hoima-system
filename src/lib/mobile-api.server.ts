@@ -23,10 +23,11 @@ import { toDeviceDto, toInvoiceDto, toPaymentDto } from "./mobile-dtos";
 import { systemAccessSchema, canUseOperations } from "./system-access";
 import { LICENCE_EXPIRED_MESSAGE } from "./licence";
 import { OPENAPI_SPEC } from "./openapi";
+import { SUPABASE_PUBLISHABLE_KEY, SUPABASE_URL } from "./supabase-config";
 
 function getAnonClient() {
-  const url = process.env.SUPABASE_URL ?? process.env.VITE_SUPABASE_URL;
-  const key = process.env.SUPABASE_PUBLISHABLE_KEY ?? process.env.VITE_SUPABASE_PUBLISHABLE_KEY;
+  const url = process.env.SUPABASE_URL ?? process.env.VITE_SUPABASE_URL ?? SUPABASE_URL;
+  const key = process.env.SUPABASE_PUBLISHABLE_KEY ?? process.env.VITE_SUPABASE_PUBLISHABLE_KEY ?? SUPABASE_PUBLISHABLE_KEY;
   if (!url || !key) throw new ApiError(500, "INTERNAL_ERROR", "Server configuration incomplete");
   return createClient<Database>(url, key, {
     auth: { storage: undefined, persistSession: false, autoRefreshToken: false },
@@ -107,8 +108,8 @@ export async function handleApiLogin(request: Request): Promise<Response> {
 
     const userId = authData.user.id;
     const userClient = createClient<Database>(
-      (process.env.SUPABASE_URL ?? process.env.VITE_SUPABASE_URL)!,
-      (process.env.SUPABASE_PUBLISHABLE_KEY ?? process.env.VITE_SUPABASE_PUBLISHABLE_KEY)!,
+      process.env.SUPABASE_URL ?? process.env.VITE_SUPABASE_URL ?? SUPABASE_URL,
+      process.env.SUPABASE_PUBLISHABLE_KEY ?? process.env.VITE_SUPABASE_PUBLISHABLE_KEY ?? SUPABASE_PUBLISHABLE_KEY,
       {
         global: { headers: { Authorization: `Bearer ${authData.session.access_token}` } },
         auth: { storage: undefined, persistSession: false, autoRefreshToken: false },
@@ -172,8 +173,8 @@ export async function handleApiRefresh(request: Request): Promise<Response> {
     }
 
     const userClient = createClient<Database>(
-      (process.env.SUPABASE_URL ?? process.env.VITE_SUPABASE_URL)!,
-      (process.env.SUPABASE_PUBLISHABLE_KEY ?? process.env.VITE_SUPABASE_PUBLISHABLE_KEY)!,
+      process.env.SUPABASE_URL ?? process.env.VITE_SUPABASE_URL ?? SUPABASE_URL,
+      process.env.SUPABASE_PUBLISHABLE_KEY ?? process.env.VITE_SUPABASE_PUBLISHABLE_KEY ?? SUPABASE_PUBLISHABLE_KEY,
       {
         global: { headers: { Authorization: `Bearer ${data.session.access_token}` } },
         auth: { storage: undefined, persistSession: false, autoRefreshToken: false },

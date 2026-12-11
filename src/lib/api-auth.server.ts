@@ -3,6 +3,7 @@ import type { Database } from "@/integrations/supabase/types";
 import { canUseOperations, systemAccessSchema, type SystemAccess } from "./system-access";
 import { LICENCE_EXPIRED_MESSAGE } from "./licence";
 import { generateCorrelationId } from "./audit.server";
+import { SUPABASE_PUBLISHABLE_KEY, SUPABASE_URL } from "./supabase-config";
 
 export type ApiErrorCode =
   | "SYSTEM_LOCKED"
@@ -143,8 +144,8 @@ export async function parseJsonBody<T>(request: Request): Promise<T> {
 }
 
 export function createUserSupabaseClient(token: string): SupabaseClient<Database> {
-  const url = process.env.SUPABASE_URL ?? process.env.VITE_SUPABASE_URL;
-  const key = process.env.SUPABASE_PUBLISHABLE_KEY ?? process.env.VITE_SUPABASE_PUBLISHABLE_KEY;
+  const url = process.env.SUPABASE_URL ?? process.env.VITE_SUPABASE_URL ?? SUPABASE_URL;
+  const key = process.env.SUPABASE_PUBLISHABLE_KEY ?? process.env.VITE_SUPABASE_PUBLISHABLE_KEY ?? SUPABASE_PUBLISHABLE_KEY;
   if (!url || !key) {
     throw new ApiError(500, "INTERNAL_ERROR", "Server configuration incomplete");
   }
