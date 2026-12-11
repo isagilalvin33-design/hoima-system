@@ -1,4 +1,4 @@
-import { randomInt } from "node:crypto";
+import { createHash, randomInt } from "node:crypto";
 import { createClient } from "@supabase/supabase-js";
 import { z } from "zod";
 import type { Database } from "@/integrations/supabase/types";
@@ -6,8 +6,10 @@ import {
   ApiError,
   authenticateApiRequest,
   jsonOk,
+  mapErrorToApiError,
   parseJsonBody,
   withApiHandler,
+  type ApiErrorCode,
   type ApiAuthContext,
 } from "./api-auth.server";
 import { recordAuditLog } from "./audit.server";
@@ -19,7 +21,7 @@ import {
   normalizePaymentMethod,
   toUgxUnits,
 } from "./money";
-import { toDeviceDto, toInvoiceDto, toPaymentDto } from "./mobile-dtos";
+import { toDeviceDto, toInvoiceDto, toPaymentDto, type DeviceDto } from "./mobile-dtos";
 import { systemAccessSchema, canUseOperations } from "./system-access";
 import { LICENCE_EXPIRED_MESSAGE } from "./licence";
 import { OPENAPI_SPEC } from "./openapi";
@@ -52,7 +54,7 @@ const LoginSchema = z.object({
 
 export async function handleApiHealth(request: Request): Promise<Response> {
   return withApiHandler(request, async (correlationId) =>
-    jsonOk({ ok: true, service: "hoima-revenue-api", version: "1.2.4", timestamp: new Date().toISOString() }, 200, correlationId),
+    jsonOk({ ok: true, service: "hoima-revenue-api", version: "1.2.5", timestamp: new Date().toISOString() }, 200, correlationId),
   );
 }
 
@@ -235,20 +237,36 @@ export async function handleApiBootstrap(request: Request): Promise<Response> {
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
 
     const deviceIdParam = new URL(request.url).searchParams.get("device_id");
+    if (deviceIdParam && !z.string().uuid().safeParse(deviceIdParam).success) {
+      throw new ApiError(422, "VALIDATION_ERROR", "device_id must be a UUID");
+    }
 
     const [{ data: officer }, deviceRes, { data: businesses }, { data: invoices }, { data: payments }] = await Promise.all([
       ctx.officerId
         ? supabaseAdmin.from("officers").select("*").eq("id", ctx.officerId).maybeSingle()
         : Promise.resolve({ data: null }),
       deviceIdParam
-        ? supabaseAdmin.from("pos_devices").select("*").eq("id", deviceIdParam).maybeSingle()
+        ? ctx.userClient.from("pos_devices").select("*").eq("id", deviceIdParam).maybeSingle()
         : ctx.officerId
-          ? supabaseAdmin.from("pos_devices").select("*").eq("assigned_officer_id", ctx.officerId).order("created_at", { ascending: false }).limit(1).maybeSingle()
-          : Promise.resolve({ data: null }),
+          ? ctx.userClient.from("pos_devices").select("*").eq("assigned_officer_id", ctx.officerId).order("created_at", { ascending: false }).limit(1).maybeSingle()
+          : Promise.resolve({ data: null, error: null }),
       ctx.userClient.from("businesses").select("id, business_name, tin, owner_name, phone, division, category, status").eq("status", "active").order("business_name").limit(500),
       ctx.userClient.from("invoices").select("*, businesses(business_name)").is("deleted_at", null).order("created_at", { ascending: false }).limit(200),
       ctx.userClient.from("payments").select("*").is("deleted_at", null).order("paid_at", { ascending: false }).limit(200),
     ]);
+
+    if (deviceRes.error) {
+      throw new ApiError(500, "INTERNAL_ERROR", "Unable to load the assigned device");
+    }
+    if (deviceIdParam && !deviceRes.data) {
+      throw new ApiError(403, "DEVICE_ASSIGNMENT_MISMATCH", "This device is not assigned to the logged-in officer");
+    }
+    if (deviceRes.data && (deviceRes.data.status !== "active" || !toDeviceDto(deviceRes.data).approved_at)) {
+      throw new ApiError(403, "DEVICE_NOT_APPROVED", "Device is not approved");
+    }
+    if (deviceRes.data?.locked) {
+      throw new ApiError(403, "DEVICE_LOCKED", "POS device is locked");
+    }
 
     return jsonOk(
       {
@@ -362,7 +380,7 @@ export async function handleApiHeartbeat(request: Request): Promise<Response> {
 
     const rawText = await request.text();
     if (rawText.length > 16 * 1024) {
-      throw new ApiError(413 as any, "VALIDATION_ERROR", "Heartbeat payload too large");
+        throw new ApiError(413, "VALIDATION_ERROR", "Heartbeat payload too large");
     }
     let parsedJson: unknown;
     try {
@@ -385,7 +403,7 @@ export async function handleApiHeartbeat(request: Request): Promise<Response> {
       p_app_version: body.app_version ?? null,
       p_sync_status: body.sync_status ?? null,
     });
-    if (error) throw new ApiError(403, "VALIDATION_ERROR", error.message);
+    if (error) throw mapErrorToApiError(new Error(error.message));
     return jsonOk({ device: toDeviceDto(dev), server_time: new Date().toISOString() }, 200, ctx.correlationId);
   });
 }
@@ -401,7 +419,121 @@ const CreateBusinessSchema = z.object({
   category: z.string().trim().optional().nullable(),
   gps_lat: z.number().min(-90).max(90).optional().nullable(),
   gps_lng: z.number().min(-180).max(180).optional().nullable(),
+  device_id: z.string().uuid().optional().nullable(),
+  client_ref: z.string().trim().min(1).max(128).optional().nullable(),
+  idempotency_key: z.string().trim().min(1).max(128).optional().nullable(),
 });
+
+function getTaxpayerRequestHash(body: z.infer<typeof CreateBusinessSchema>): string {
+  const taxpayer = {
+    business_name: body.business_name,
+    owner_name: body.owner_name ?? null,
+    tin: body.tin ?? null,
+    phone: body.phone ?? null,
+    email: body.email ?? null,
+    physical_address: body.physical_address ?? null,
+    division: body.division ?? null,
+    category: body.category ?? null,
+    gps_lat: body.gps_lat ?? null,
+    gps_lng: body.gps_lng ?? null,
+  };
+  return createHash("sha256").update(JSON.stringify(taxpayer)).digest("hex");
+}
+
+function getOfflineIdempotencyKey(
+  explicitKey: string | null | undefined,
+  clientRef: string | null | undefined,
+  request: Request,
+  payload: unknown,
+  allowHeader = true,
+): string {
+  const headerKey = allowHeader ? request.headers.get("idempotency-key")?.trim() : undefined;
+  const requestedKey = explicitKey ?? clientRef ?? headerKey;
+  const key = requestedKey || `payload:${createHash("sha256").update(JSON.stringify(payload)).digest("hex")}`;
+  if (key.length > 128) {
+    throw new ApiError(422, "VALIDATION_ERROR", "Idempotency key must be at most 128 characters");
+  }
+  return key;
+}
+
+function scopeDatabaseIdempotencyKey(userId: string, key: string): string {
+  return `mobile:${createHash("sha256").update(`${userId}:${key}`).digest("hex")}`;
+}
+
+async function createTaxpayerCore(
+  ctx: ApiAuthContext,
+  rawBody: unknown,
+  request: Request,
+  deviceIdOverride?: string | null,
+  allowHeaderIdempotencyKey = true,
+) {
+  const body = CreateBusinessSchema.parse(rawBody);
+  const fields = {
+    business_name: body.business_name,
+    owner_name: body.owner_name ?? null,
+    tin: body.tin ?? null,
+    phone: body.phone ?? null,
+    email: body.email ?? null,
+    physical_address: body.physical_address ?? null,
+    division: body.division ?? null,
+    category: body.category ?? null,
+    gps_lat: body.gps_lat ?? null,
+    gps_lng: body.gps_lng ?? null,
+  };
+  const requestHash = getTaxpayerRequestHash(body);
+  const idempotencyKey = getOfflineIdempotencyKey(
+    body.idempotency_key,
+    body.client_ref,
+    request,
+    fields,
+    allowHeaderIdempotencyKey,
+  );
+  if (idempotencyKey.length > 128) {
+    throw new ApiError(422, "VALIDATION_ERROR", "Taxpayer idempotency key must be at most 128 characters");
+  }
+  const deviceId = deviceIdOverride ?? body.device_id ?? null;
+  const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+  const { data: businessId, error: createError } = await (supabaseAdmin.rpc as Function)(
+    "create_mobile_taxpayer_idempotent",
+    {
+      p_caller: ctx.userId,
+      p_idempotency_key: idempotencyKey,
+      p_request_hash: requestHash,
+      p_business_name: fields.business_name,
+      p_owner_name: fields.owner_name,
+      p_tin: fields.tin,
+      p_phone: fields.phone,
+      p_email: fields.email,
+      p_physical_address: fields.physical_address,
+      p_division: fields.division,
+      p_category: fields.category,
+      p_gps_lat: fields.gps_lat,
+      p_gps_lng: fields.gps_lng,
+      p_device_id: deviceId,
+      p_correlation_id: ctx.correlationId,
+    },
+  );
+  if (createError) {
+    const message = createError.message;
+    if (message.includes("businesses_tin_key")) {
+      throw new ApiError(409, "CONFLICT", "A taxpayer with this TIN already exists");
+    }
+    if (message.toLowerCase().includes("idempotency key was reused")) {
+      throw new ApiError(409, "CONFLICT", "Idempotency key was reused with a different taxpayer payload");
+    }
+    throw mapErrorToApiError(new Error(message));
+  }
+
+  const { data, error } = await supabaseAdmin
+    .from("businesses")
+    .select("*")
+    .eq("id", businessId)
+    .single();
+  if (error || !data) {
+    throw new ApiError(500, "INTERNAL_ERROR", "Unable to load the synchronized taxpayer");
+  }
+  return data;
+}
 
 export async function handleApiBusinesses(request: Request): Promise<Response> {
   return withApiHandler(request, async () => {
@@ -423,42 +555,7 @@ export async function handleApiBusinesses(request: Request): Promise<Response> {
       return jsonOk({ items: data ?? [] }, 200, ctx.correlationId);
     }
 
-    const body = CreateBusinessSchema.parse(await parseJsonBody(request));
-    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-    const { data, error } = await supabaseAdmin
-      .from("businesses")
-      .insert([{
-        business_name: body.business_name,
-        owner_name: body.owner_name ?? null,
-        tin: body.tin ?? null,
-        phone: body.phone ?? null,
-        email: body.email ?? null,
-        physical_address: body.physical_address ?? null,
-        division: body.division ?? null,
-        category: body.category ?? null,
-        gps_lat: body.gps_lat ?? null,
-        gps_lng: body.gps_lng ?? null,
-        status: "active",
-      }])
-      .select("*")
-      .single();
-    if (error) {
-      if (error.message.includes("businesses_tin_key")) {
-        throw new ApiError(409, "CONFLICT", "A taxpayer with this TIN already exists");
-      }
-      throw new ApiError(422, "VALIDATION_ERROR", error.message);
-    }
-
-    await recordAuditLog(supabaseAdmin, {
-      userId: ctx.userId,
-      action: "create_taxpayer",
-      tableName: "businesses",
-      recordId: data.id,
-      correlationId: ctx.correlationId,
-      request,
-      newValue: { business_name: data.business_name, tin: data.tin },
-    });
-
+    const data = await createTaxpayerCore(ctx, await parseJsonBody(request), request);
     return jsonOk(data, 201, ctx.correlationId);
   });
 }
@@ -466,10 +563,10 @@ export async function handleApiBusinesses(request: Request): Promise<Response> {
 const IssueInvoiceSchema = z.object({
   business_id: z.string().uuid(),
   tax_type: z.string().trim().min(1),
-  base_amount: z.number().positive().optional(),
-  amount: z.number().positive().optional(),
-  penalty: z.number().nonnegative().default(0),
-  discount: z.number().nonnegative().default(0),
+  base_amount: z.number().int().positive().optional(),
+  amount: z.number().int().positive().optional(),
+  penalty: z.number().int().nonnegative().default(0),
+  discount: z.number().int().nonnegative().default(0),
   due_date: z.string().optional().nullable(),
   financial_year: z.string().trim().optional().nullable(),
   assessment_number: z.string().trim().optional().nullable(),
@@ -509,7 +606,7 @@ async function issueInvoiceCore(ctx: ApiAuthContext, rawBody: unknown, request: 
     p_idempotency_key: idempotencyKey,
     p_correlation_id: ctx.correlationId,
   });
-  if (error) throw new ApiError(422, "VALIDATION_ERROR", error.message);
+  if (error) throw mapErrorToApiError(new Error(error.message));
 
   const { data: biz } = await supabaseAdmin
     .from("businesses")
@@ -551,7 +648,7 @@ const RecordPaymentSchema = z.object({
   invoice_id: z.string().uuid().optional().nullable(),
   business_id: z.string().uuid().optional().nullable(),
   device_id: z.string().uuid().optional().nullable(),
-  amount: z.number().positive(),
+  amount: z.number().int().positive(),
   payment_method: z.string().trim().min(1),
   reference_number: z.string().trim().max(128).optional().nullable(),
   receipt_number: z.string().trim().max(64).optional().nullable(),
@@ -588,7 +685,7 @@ async function recordPaymentCore(ctx: ApiAuthContext, rawBody: unknown, request:
     p_idempotency_key: idempotencyKey,
     p_correlation_id: ctx.correlationId,
   });
-  if (error) throw new ApiError(422, "VALIDATION_ERROR", error.message);
+  if (error) throw mapErrorToApiError(new Error(error.message));
 
   let invoiceDto = null;
   if (payment.invoice_id) {
@@ -641,24 +738,53 @@ export async function handleApiPayments(request: Request): Promise<Response> {
 const BankTransferApiSchema = z.object({
   invoice_id: z.string().uuid().optional().nullable(),
   business_id: z.string().uuid().optional().nullable(),
+  device_id: z.string().uuid().optional().nullable(),
   bank_name: z.string().trim().min(1),
   bank_code: z.string().trim().optional().nullable(),
   account_name: z.string().trim().optional().nullable(),
   account_number: z.string().trim().optional().nullable(),
   transaction_reference: z.string().trim().min(1),
-  amount: z.number().positive(),
+  amount: z.number().int().positive(),
   proof_document_url: z.string().trim().optional().nullable(),
   notes: z.string().trim().optional().nullable(),
+  client_ref: z.string().trim().min(1).max(128).optional().nullable(),
+  idempotency_key: z.string().trim().min(1).max(128).optional().nullable(),
 });
+
+function getBankTransferRequestHash(body: z.infer<typeof BankTransferApiSchema>): string {
+  const request = {
+    invoice_id: body.invoice_id ?? null,
+    business_id: body.business_id ?? null,
+    bank_name: body.bank_name,
+    bank_code: body.bank_code ?? null,
+    account_name: body.account_name ?? null,
+    account_number: body.account_number ?? null,
+    transaction_reference: body.transaction_reference,
+    amount: body.amount,
+    proof_document_url: body.proof_document_url ?? null,
+    notes: body.notes ?? null,
+  };
+  return createHash("sha256").update(JSON.stringify(request)).digest("hex");
+}
 
 export async function handleApiBankTransfers(request: Request): Promise<Response> {
   return withApiHandler(request, async () => {
     const ctx = await authenticateApiRequest(request);
     assertStaffOperational(ctx);
     const body = BankTransferApiSchema.parse(await parseJsonBody(request));
+    const requestHash = getBankTransferRequestHash(body);
+    const idempotencyKey = getOfflineIdempotencyKey(
+      body.idempotency_key,
+      body.client_ref,
+      request,
+      requestHash,
+    );
+    if (idempotencyKey.length > 128) {
+      throw new ApiError(422, "VALIDATION_ERROR", "Bank transfer idempotency key must be at most 128 characters");
+    }
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
 
-    const { data, error } = await (supabaseAdmin.rpc as Function)("submit_bank_transfer_atomic", {
+    const { data, error } = await (supabaseAdmin.rpc as Function)("submit_bank_transfer_mobile_atomic", {
       p_caller: ctx.userId,
       p_bank_name: body.bank_name,
       p_amount: toUgxUnits(body.amount),
@@ -672,18 +798,21 @@ export async function handleApiBankTransfers(request: Request): Promise<Response
       p_notes: body.notes ?? null,
       p_auto_confirm: false,
       p_correlation_id: ctx.correlationId,
+      p_device_id: body.device_id ?? null,
+      p_idempotency_key: idempotencyKey,
+      p_request_hash: requestHash,
     });
-    if (error) throw new ApiError(422, "VALIDATION_ERROR", error.message);
+    if (error) throw mapErrorToApiError(new Error(error.message));
     return jsonOk(data, 201, ctx.correlationId);
   });
 }
 
 const SyncBatchSchema = z.object({
   device_id: z.string().uuid().optional().nullable(),
-  taxpayers: z.array(CreateBusinessSchema.extend({ client_ref: z.string().optional() })).default([]),
-  invoices: z.array(IssueInvoiceSchema.extend({ client_ref: z.string().optional() })).default([]),
-  payments: z.array(RecordPaymentSchema.extend({ client_ref: z.string().optional() })).default([]),
-  bank_transfers: z.array(BankTransferApiSchema.extend({ client_ref: z.string().optional() })).default([]),
+  taxpayers: z.array(CreateBusinessSchema).default([]),
+  invoices: z.array(IssueInvoiceSchema.extend({ client_ref: z.string().trim().min(1).max(128).optional() })).default([]),
+  payments: z.array(RecordPaymentSchema.extend({ client_ref: z.string().trim().min(1).max(128).optional() })).default([]),
+  bank_transfers: z.array(BankTransferApiSchema).default([]),
 });
 
 /**
@@ -696,61 +825,118 @@ export async function handleApiSyncBatch(request: Request): Promise<Response> {
     assertStaffOperational(ctx);
     const body = SyncBatchSchema.parse(await parseJsonBody(request));
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    let device: DeviceDto | null = null;
+    if (body.device_id) {
+      const { data: dev, error } = await ctx.userClient
+        .from("pos_devices")
+        .select("*")
+        .eq("id", body.device_id)
+        .maybeSingle();
+      if (error) {
+        throw new ApiError(500, "INTERNAL_ERROR", "Unable to load the assigned device");
+      }
+      if (!dev) {
+        throw new ApiError(403, "DEVICE_ASSIGNMENT_MISMATCH", "This device is not assigned to the logged-in officer");
+      }
+      if (dev.status !== "active" || !toDeviceDto(dev).approved_at) {
+        throw new ApiError(403, "DEVICE_NOT_APPROVED", "Device is not approved");
+      }
+      if (dev.locked) {
+        throw new ApiError(403, "DEVICE_LOCKED", "POS device is locked");
+      }
+      device = toDeviceDto(dev);
+    }
 
     const results: {
-      taxpayers: Array<{ client_ref?: string; ok: boolean; id?: string; error?: string }>;
-      invoices: Array<{ client_ref?: string; ok: boolean; data?: unknown; error?: string }>;
-      payments: Array<{ client_ref?: string; ok: boolean; data?: unknown; error?: string }>;
-      bank_transfers: Array<{ client_ref?: string; ok: boolean; data?: unknown; error?: string }>;
+      taxpayers: Array<{ client_ref?: string | null; ok: boolean; id?: string; error?: string; code?: ApiErrorCode }>;
+      invoices: Array<{ client_ref?: string; ok: boolean; data?: unknown; error?: string; code?: ApiErrorCode }>;
+      payments: Array<{ client_ref?: string; ok: boolean; data?: unknown; error?: string; code?: ApiErrorCode }>;
+      bank_transfers: Array<{ client_ref?: string | null; ok: boolean; data?: unknown; error?: string; code?: ApiErrorCode }>;
     } = { taxpayers: [], invoices: [], payments: [], bank_transfers: [] };
 
     for (const item of body.taxpayers) {
       try {
-        const { data, error } = await supabaseAdmin
-          .from("businesses")
-          .insert([{
-            business_name: item.business_name,
-            owner_name: item.owner_name ?? null,
-            tin: item.tin ?? null,
-            phone: item.phone ?? null,
-            email: item.email ?? null,
-            physical_address: item.physical_address ?? null,
-            division: item.division ?? null,
-            category: item.category ?? null,
-            gps_lat: item.gps_lat ?? null,
-            gps_lng: item.gps_lng ?? null,
-            status: "active",
-          }])
-          .select("id")
-          .single();
-        if (error) throw new Error(error.message);
+        const data = await createTaxpayerCore(
+          ctx,
+          item,
+          request,
+          item.device_id ?? body.device_id ?? null,
+          false,
+        );
         results.taxpayers.push({ client_ref: item.client_ref, ok: true, id: data.id });
       } catch (err) {
-        results.taxpayers.push({ client_ref: item.client_ref, ok: false, error: (err as Error).message });
+        results.taxpayers.push({
+          client_ref: item.client_ref,
+          ok: false,
+          error: err instanceof Error ? err.message : String(err),
+          code: mapErrorToApiError(err).code,
+        });
       }
     }
 
     for (const item of body.invoices) {
       try {
-        const dto = await issueInvoiceCore(ctx, { ...item, device_id: item.device_id ?? body.device_id ?? null }, request);
+        const idempotencyKey = scopeDatabaseIdempotencyKey(
+          ctx.userId,
+          getOfflineIdempotencyKey(item.idempotency_key, item.client_ref, request, item, false),
+        );
+        const dto = await issueInvoiceCore(
+          ctx,
+          {
+            ...item,
+            device_id: item.device_id ?? body.device_id ?? null,
+            idempotency_key: idempotencyKey,
+          },
+          request,
+        );
         results.invoices.push({ client_ref: item.client_ref, ok: true, data: dto });
       } catch (err) {
-        results.invoices.push({ client_ref: item.client_ref, ok: false, error: (err as Error).message });
+        results.invoices.push({
+          client_ref: item.client_ref,
+          ok: false,
+          error: err instanceof Error ? err.message : String(err),
+          code: mapErrorToApiError(err).code,
+        });
       }
     }
 
     for (const item of body.payments) {
       try {
-        const res = await recordPaymentCore(ctx, { ...item, device_id: item.device_id ?? body.device_id ?? null }, request);
+        const idempotencyKey = scopeDatabaseIdempotencyKey(
+          ctx.userId,
+          getOfflineIdempotencyKey(item.idempotency_key, item.client_ref, request, item, false),
+        );
+        const res = await recordPaymentCore(
+          ctx,
+          {
+            ...item,
+            device_id: item.device_id ?? body.device_id ?? null,
+            idempotency_key: idempotencyKey,
+          },
+          request,
+        );
         results.payments.push({ client_ref: item.client_ref, ok: true, data: res });
       } catch (err) {
-        results.payments.push({ client_ref: item.client_ref, ok: false, error: (err as Error).message });
+        results.payments.push({
+          client_ref: item.client_ref,
+          ok: false,
+          error: err instanceof Error ? err.message : String(err),
+          code: mapErrorToApiError(err).code,
+        });
       }
     }
 
     for (const item of body.bank_transfers) {
       try {
-        const { data, error } = await (supabaseAdmin.rpc as Function)("submit_bank_transfer_atomic", {
+        const requestHash = getBankTransferRequestHash(item);
+        const idempotencyKey = getOfflineIdempotencyKey(
+          item.idempotency_key,
+          item.client_ref,
+          request,
+          requestHash,
+          false,
+        );
+        const { data, error } = await (supabaseAdmin.rpc as Function)("submit_bank_transfer_mobile_atomic", {
           p_caller: ctx.userId,
           p_bank_name: item.bank_name,
           p_amount: toUgxUnits(item.amount),
@@ -764,22 +950,20 @@ export async function handleApiSyncBatch(request: Request): Promise<Response> {
           p_notes: item.notes ?? null,
           p_auto_confirm: false,
           p_correlation_id: ctx.correlationId,
+          p_device_id: item.device_id ?? body.device_id ?? null,
+          p_idempotency_key: idempotencyKey,
+          p_request_hash: requestHash,
         });
-        if (error) throw new Error(error.message);
+        if (error) throw mapErrorToApiError(new Error(error.message));
         results.bank_transfers.push({ client_ref: item.client_ref, ok: true, data });
       } catch (err) {
-        results.bank_transfers.push({ client_ref: item.client_ref, ok: false, error: (err as Error).message });
+        results.bank_transfers.push({
+          client_ref: item.client_ref,
+          ok: false,
+          error: err instanceof Error ? err.message : String(err),
+          code: mapErrorToApiError(err).code,
+        });
       }
-    }
-
-    let device = null;
-    if (body.device_id) {
-      const { data: dev } = await supabaseAdmin
-        .from("pos_devices")
-        .select("*")
-        .eq("id", body.device_id)
-        .maybeSingle();
-      if (dev) device = toDeviceDto(dev);
     }
 
     return jsonOk(

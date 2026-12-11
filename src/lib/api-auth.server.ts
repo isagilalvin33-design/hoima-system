@@ -41,7 +41,11 @@ export class ApiError extends Error {
   }
 }
 
-export function jsonOk(data: unknown, status = 200, correlationId = generateCorrelationId()): Response {
+export function jsonOk(
+  data: unknown,
+  status = 200,
+  correlationId = generateCorrelationId(),
+): Response {
   return Response.json(data, {
     status,
     headers: {
@@ -55,7 +59,12 @@ export function jsonOk(data: unknown, status = 200, correlationId = generateCorr
 export function mapErrorToApiError(err: unknown): ApiError {
   if (err instanceof ApiError) return err;
 
-  if (err && typeof err === "object" && "issues" in err && Array.isArray((err as { issues: unknown[] }).issues)) {
+  if (
+    err &&
+    typeof err === "object" &&
+    "issues" in err &&
+    Array.isArray((err as { issues: unknown[] }).issues)
+  ) {
     return new ApiError(422, "VALIDATION_ERROR", "Invalid request payload", {
       issues: (err as { issues: unknown[] }).issues,
     });
@@ -70,7 +79,11 @@ export function mapErrorToApiError(err: unknown): ApiError {
   if (lower.includes("session has ended") || lower.includes("session_revoked")) {
     return new ApiError(401, "SESSION_REVOKED", "Your session has ended. Please sign in again.");
   }
-  if (lower.includes("unauthorized") || lower.includes("login required") || lower.includes("invalid token")) {
+  if (
+    lower.includes("unauthorized") ||
+    lower.includes("login required") ||
+    lower.includes("invalid token")
+  ) {
     return new ApiError(401, "UNAUTHENTICATED", msg);
   }
   if (lower.includes("handover deadline overdue") || lower.includes("overdue")) {
@@ -91,7 +104,15 @@ export function mapErrorToApiError(err: unknown): ApiError {
   if (lower.includes("not found")) {
     return new ApiError(404, "NOT_FOUND", msg);
   }
-  if (lower.includes("already been") || lower.includes("duplicate") || lower.includes("conflict") || lower.includes("already exists")) {
+  if (lower.includes("businesses_tin_key") || lower.includes("idempotency key was reused")) {
+    return new ApiError(409, "CONFLICT", msg);
+  }
+  if (
+    lower.includes("already been") ||
+    lower.includes("duplicate") ||
+    lower.includes("conflict") ||
+    lower.includes("already exists")
+  ) {
     return new ApiError(409, "PAYMENT_CONFLICT", msg);
   }
   if (lower.includes("only ") || lower.includes("not authorized") || lower.includes("permission")) {
@@ -145,7 +166,10 @@ export async function parseJsonBody<T>(request: Request): Promise<T> {
 
 export function createUserSupabaseClient(token: string): SupabaseClient<Database> {
   const url = process.env.SUPABASE_URL ?? process.env.VITE_SUPABASE_URL ?? SUPABASE_URL;
-  const key = process.env.SUPABASE_PUBLISHABLE_KEY ?? process.env.VITE_SUPABASE_PUBLISHABLE_KEY ?? SUPABASE_PUBLISHABLE_KEY;
+  const key =
+    process.env.SUPABASE_PUBLISHABLE_KEY ??
+    process.env.VITE_SUPABASE_PUBLISHABLE_KEY ??
+    SUPABASE_PUBLISHABLE_KEY;
   if (!url || !key) {
     throw new ApiError(500, "INTERNAL_ERROR", "Server configuration incomplete");
   }
