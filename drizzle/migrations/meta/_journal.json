@@ -1,0 +1,55 @@
+{
+  "version": "7",
+  "dialect": "postgresql",
+  "entries": [
+    {
+      "idx": 0,
+      "version": "7",
+      "when": 1793164825019,
+      "tag": "0000_super_admin_system_lock",
+      "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1793166670574,
+      "tag": "0001_strict_system_lock_and_login_suspensions",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1793166955847,
+      "tag": "0002_guard_operational_writes_during_lock",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1794893953793,
+      "tag": "0003_migration",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1795251146112,
+      "tag": "0004_add_device_user_admin_role",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1795251161093,
+      "tag": "0005_device_user_admin_approval_access",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1795253827260,
+      "tag": "0006_super_admin_change_officer_role",
+      "breakpoints": true
+    }
+  ]
+}
