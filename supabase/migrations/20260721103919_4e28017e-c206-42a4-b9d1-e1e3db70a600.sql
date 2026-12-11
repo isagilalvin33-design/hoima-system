@@ -7,7 +7,13 @@ REVOKE EXECUTE ON FUNCTION public.handle_new_user() FROM PUBLIC, anon, authentic
 REVOKE EXECUTE ON FUNCTION public.tg_payments_prepare_mobile_sync() FROM PUBLIC, anon, authenticated;
 REVOKE EXECUTE ON FUNCTION public.tg_payments_soft_delete_sync() FROM PUBLIC, anon, authenticated;
 REVOKE EXECUTE ON FUNCTION public.tg_payments_update_device_cash() FROM PUBLIC, anon, authenticated;
-REVOKE EXECUTE ON FUNCTION public.tg_bank_transfers_touch() FROM PUBLIC, anon, authenticated;
+DO $$
+BEGIN
+  IF to_regprocedure('public.tg_bank_transfers_touch()') IS NOT NULL THEN
+    REVOKE EXECUTE ON FUNCTION public.tg_bank_transfers_touch() FROM PUBLIC, anon, authenticated;
+  END IF;
+END
+$$;
 REVOKE EXECUTE ON FUNCTION public.recalc_invoice_totals(uuid) FROM PUBLIC, anon, authenticated;
 REVOKE EXECUTE ON FUNCTION public.tg_payments_sync_invoice() FROM PUBLIC, anon, authenticated;
 REVOKE EXECUTE ON FUNCTION public.tg_payments_autolink_invoice() FROM PUBLIC, anon, authenticated;
