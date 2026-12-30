@@ -8,7 +8,11 @@ import { formatMoney, formatDateTime } from "@/lib/format";
 import { Plus, CheckCircle2, Smartphone, Wifi, WifiOff, BatteryLow, BatteryMedium, BatteryFull, Lock } from "lucide-react";
 import { toast } from "sonner";
 import { motion, AnimatePresence } from "framer-motion";
+<<<<<<< HEAD
 import { confirmHandover, adminCollectFromOfficer, submitHandover } from "@/lib/handovers.functions";
+=======
+import { confirmHandover, adminCollectFromOfficer } from "@/lib/handovers.functions";
+>>>>>>> 1d74da5e38e0815dd014cda0af37aedc4dcf4698
 
 export const Route = createFileRoute("/_authenticated/handovers")({
   head: () => pageHead("Cash Handovers", "Review officer cash collections and confirm handovers for Hoima City Council."),
@@ -138,6 +142,7 @@ function HandoversPage() {
 
   const create = useMutation({
     mutationFn: async () => {
+<<<<<<< HEAD
       await submitHandover({
         data: {
           officer_id: form.officer_id,
@@ -149,6 +154,11 @@ function HandoversPage() {
           actual_amount: Number(form.actual_amount),
         },
       });
+=======
+      const payload = { ...form, officer_id: form.officer_id || null, device_id: form.device_id || null, opening_balance: Number(form.opening_balance), collected_amount: Number(form.collected_amount), expected_amount: Number(form.expected_amount), actual_amount: Number(form.actual_amount) };
+      const { error } = await supabase.from("cash_handovers").insert([payload]);
+      if (error) throw error;
+>>>>>>> 1d74da5e38e0815dd014cda0af37aedc4dcf4698
     },
     onSuccess: () => { toast.success("Handover submitted for approval"); qc.invalidateQueries({ queryKey: ["handovers"] }); setOpen(false); },
     onError: (e) => toast.error(e.message),
@@ -196,7 +206,11 @@ function HandoversPage() {
   const confirmWithPrompt = (id: string) => {
     const input = window.prompt(
       "Next handover deadline (YYYY-MM-DD HH:MM, 24h) — leave blank to clear:",
+<<<<<<< HEAD
       new Date(Date.now() + 24 * 60 * 60 * 1000 - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 16).replace("T", " ")
+=======
+      new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString().slice(0, 16).replace("T", " ")
+>>>>>>> 1d74da5e38e0815dd014cda0af37aedc4dcf4698
     );
     if (input === null) return;
     const trimmed = input.trim();

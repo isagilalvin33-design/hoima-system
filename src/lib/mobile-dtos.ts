@@ -34,7 +34,10 @@ export interface PaymentDto {
   reference_number: string | null;
   status: string;
   sync_status: string;
+<<<<<<< HEAD
   handover_id: string | null;
+=======
+>>>>>>> 1d74da5e38e0815dd014cda0af37aedc4dcf4698
   gps_lat: number | null;
   gps_lng: number | null;
   verification_token: string | null;
@@ -109,7 +112,10 @@ export function toPaymentDto(row: any): PaymentDto {
     reference_number: row.reference_number ?? null,
     status: String(row.status),
     sync_status: String(row.sync_status),
+<<<<<<< HEAD
     handover_id: row.handover_id ?? null,
+=======
+>>>>>>> 1d74da5e38e0815dd014cda0af37aedc4dcf4698
     gps_lat: row.gps_lat != null ? Number(row.gps_lat) : null,
     gps_lng: row.gps_lng != null ? Number(row.gps_lng) : null,
     verification_token: row.verification_token ?? null,

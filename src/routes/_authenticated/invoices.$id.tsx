@@ -3,7 +3,10 @@ import { pageHead } from "@/lib/page-head";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
+<<<<<<< HEAD
 import { recordPayment as recordPaymentFn } from "@/lib/payments.functions";
+=======
+>>>>>>> 1d74da5e38e0815dd014cda0af37aedc4dcf4698
 import { PageHeader, Card, Badge, Skeleton } from "@/components/primitives";
 import { formatMoney, formatDate, formatDateTime } from "@/lib/format";
 import { ArrowLeft, Download, FileText, Printer, Plus } from "lucide-react";
@@ -62,6 +65,7 @@ function InvoiceDetailsPage() {
   const recordPayment = useMutation({
     mutationFn: async () => {
       if (!inv) throw new Error("Invoice not loaded");
+<<<<<<< HEAD
       const amount = Number(payForm.amount);
       const due = Number(inv.amount) + Number(inv.penalty) - Number(inv.discount) - Number(inv.paid_amount);
       if (!(amount > 0) || amount > due) throw new Error(`Enter an amount between 1 and ${formatMoney(due)}`);
@@ -74,6 +78,16 @@ function InvoiceDetailsPage() {
           reference_number: payForm.reference_number || null,
         },
       });
+=======
+      const { error } = await supabase.from("payments").insert([{
+        invoice_id: id,
+        business_id: (inv as { business_id?: string }).business_id ?? null,
+        amount: Number(payForm.amount),
+        payment_method: payForm.payment_method,
+        reference_number: payForm.reference_number || null,
+      }]);
+      if (error) throw error;
+>>>>>>> 1d74da5e38e0815dd014cda0af37aedc4dcf4698
     },
     onSuccess: () => {
       toast.success("Payment recorded");

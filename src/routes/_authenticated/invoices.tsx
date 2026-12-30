@@ -11,8 +11,11 @@ import { motion, AnimatePresence } from "framer-motion";
 import { QRCodeSVG } from "qrcode.react";
 import { verifyUrl } from "@/lib/qr";
 import { generateInvoicePDF } from "@/lib/pdf-branding";
+<<<<<<< HEAD
 import { createInvoice } from "@/lib/invoices.functions";
 import { ALLOWED_TAX_TYPES } from "@/lib/money";
+=======
+>>>>>>> 1d74da5e38e0815dd014cda0af37aedc4dcf4698
 
 export const Route = createFileRoute("/_authenticated/invoices")({
   head: () => pageHead("Invoices", "Manage Hoima City Council tax invoices, due dates and outstanding balances."),
@@ -72,6 +75,7 @@ function InvoicesPage() {
 
   const create = useMutation({
     mutationFn: async () => {
+<<<<<<< HEAD
       await createInvoice({
         data: {
           business_id: form.business_id,
@@ -84,6 +88,21 @@ function InvoicesPage() {
           notes: form.notes || null,
         },
       });
+=======
+      const { data: user } = await supabase.auth.getUser();
+      const { error } = await supabase.from("invoices").insert([{
+        business_id: form.business_id || null,
+        tax_type: form.tax_type,
+        amount: Number(form.amount),
+        penalty: Number(form.penalty),
+        discount: Number(form.discount),
+        financial_year: form.financial_year,
+        due_date: form.due_date || null,
+        notes: form.notes || null,
+        issued_by: user.user?.id,
+      }]);
+      if (error) throw error;
+>>>>>>> 1d74da5e38e0815dd014cda0af37aedc4dcf4698
     },
     onSuccess: () => { toast.success("Invoice created"); qc.invalidateQueries({ queryKey: ["invoices"] }); setOpen(false); },
     onError: (e) => toast.error(e.message),
@@ -205,7 +224,11 @@ function InvoicesPage() {
                 </label>
                 <label className="block"><span className="text-xs font-medium text-zinc-600 mb-1 block">Tax type</span>
                   <select value={form.tax_type} onChange={(e) => setForm({ ...form, tax_type: e.target.value })} className="fld2">
+<<<<<<< HEAD
                     {ALLOWED_TAX_TYPES.map((t) => <option key={t}>{t}</option>)}
+=======
+                    {["Business License","Hotel Levy","Service Levy","Property Tax","Signage Fee","Market Fee"].map((t) => <option key={t}>{t}</option>)}
+>>>>>>> 1d74da5e38e0815dd014cda0af37aedc4dcf4698
                   </select>
                 </label>
                 <div className="grid grid-cols-3 gap-2">

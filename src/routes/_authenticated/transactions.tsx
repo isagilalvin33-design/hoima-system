@@ -165,7 +165,11 @@ function TransactionsPage() {
       kind: "receipt",
       number: p.receipt_number as string,
       amount: Number(p.amount),
+<<<<<<< HEAD
       status: (p.status === "success" ? p.sync_status : p.status) as string,
+=======
+      status: p.sync_status as string,
+>>>>>>> 1d74da5e38e0815dd014cda0af37aedc4dcf4698
       method: p.payment_method as string,
       business: (p.businesses as { business_name?: string })?.business_name,
       tin: (p.businesses as { tin?: string })?.tin,
@@ -199,8 +203,13 @@ function TransactionsPage() {
   }, [receipts.data, invoices.data, kind, query, method, status, fromDate, toDate]);
 
   const totals = useMemo(() => {
+<<<<<<< HEAD
     const r = (receipts.data || []).filter((p) => p.status === "success").reduce((s, p) => s + Number(p.amount), 0);
     const i = (invoices.data || []).filter((x) => x.status !== "voided").reduce((s, x) => s + Number(x.amount) + Number(x.penalty || 0) - Number(x.discount || 0), 0);
+=======
+    const r = (receipts.data || []).reduce((s, p) => s + Number(p.amount), 0);
+    const i = (invoices.data || []).reduce((s, x) => s + Number(x.amount), 0);
+>>>>>>> 1d74da5e38e0815dd014cda0af37aedc4dcf4698
     return { receipts: r, invoices: i };
   }, [receipts.data, invoices.data]);
 
@@ -289,7 +298,10 @@ function TransactionsPage() {
           <option value="mobile_money">Mobile money</option>
           <option value="bank_transfer">Bank transfer</option>
           <option value="card">Card</option>
+<<<<<<< HEAD
           <option value="pos">POS</option>
+=======
+>>>>>>> 1d74da5e38e0815dd014cda0af37aedc4dcf4698
         </select>
         <select value={status} onChange={(e) => setStatus(e.target.value)} className="bg-white border border-zinc-200 rounded-md py-1.5 px-2 text-xs">
           <option value="all">All statuses</option>

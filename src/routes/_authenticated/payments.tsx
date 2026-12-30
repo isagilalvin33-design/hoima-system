@@ -9,7 +9,10 @@ import { Plus, Download, Search, Radio } from "lucide-react";
 import { toast } from "sonner";
 import { motion, AnimatePresence } from "framer-motion";
 import { generateReceiptPDF } from "@/lib/pdf-branding";
+<<<<<<< HEAD
 import { recordPayment } from "@/lib/payments.functions";
+=======
+>>>>>>> 1d74da5e38e0815dd014cda0af37aedc4dcf4698
 
 export const Route = createFileRoute("/_authenticated/payments")({
   head: () => pageHead("Payments & Receipts", "Review municipal tax payments and receipts for Hoima City Council."),
@@ -30,7 +33,11 @@ function PaymentsPage() {
   const [open, setOpen] = useState(false);
   const [liveIds, setLiveIds] = useState<Set<string>>(new Set());
   const [form, setForm] = useState({ invoice_id: "", amount: "", payment_method: "cash", reference_number: "" });
+<<<<<<< HEAD
   const { data: invoices } = useQuery({ queryKey: ["unpaid-invoices"], queryFn: async () => (await supabase.from("invoices").select("id, invoice_number, amount, penalty, discount, paid_amount, business_id, businesses(business_name)").is("deleted_at", null).not("status", "in", "(paid,voided)").limit(200)).data || [] });
+=======
+  const { data: invoices } = useQuery({ queryKey: ["unpaid-invoices"], queryFn: async () => (await supabase.from("invoices").select("id, invoice_number, amount, paid_amount, business_id, businesses(business_name)").is("deleted_at", null).neq("status", "paid").limit(200)).data || [] });
+>>>>>>> 1d74da5e38e0815dd014cda0af37aedc4dcf4698
   const { data, isLoading } = useQuery({ queryKey: ["payments", query], queryFn: () => fetchPayments(query), refetchInterval: 15000, refetchOnWindowFocus: true });
 
   // Live receipts from POS terminals & mobile POS app
@@ -73,6 +80,7 @@ function PaymentsPage() {
   const create = useMutation({
     mutationFn: async () => {
       const inv = (invoices || []).find((i) => i.id === form.invoice_id);
+<<<<<<< HEAD
       if (!inv) throw new Error("Select an invoice");
       const amount = Number(form.amount);
       const balance = Number(inv.amount) + Number(inv.penalty) - Number(inv.discount) - Number(inv.paid_amount);
@@ -86,6 +94,17 @@ function PaymentsPage() {
           reference_number: form.reference_number || null,
         },
       });
+=======
+      const { error } = await supabase.from("payments").insert([{
+        invoice_id: form.invoice_id || null,
+        business_id: inv?.business_id || null,
+        amount: Number(form.amount),
+        payment_method: form.payment_method,
+        reference_number: form.reference_number || null,
+      }]);
+      if (error) throw error;
+      // paid_amount + status are updated automatically by tg_payments_sync_invoice
+>>>>>>> 1d74da5e38e0815dd014cda0af37aedc4dcf4698
     },
     onSuccess: () => { toast.success("Payment recorded"); qc.invalidateQueries({ queryKey: ["payments"] }); qc.invalidateQueries({ queryKey: ["unpaid-invoices"] }); qc.invalidateQueries({ queryKey: ["invoices"] }); setOpen(false); setForm({ invoice_id: "", amount: "", payment_method: "cash", reference_number: "" }); },
     onError: (e) => toast.error(e.message),
@@ -95,7 +114,11 @@ function PaymentsPage() {
     await generateReceiptPDF(p as Parameters<typeof generateReceiptPDF>[0]);
   };
 
+<<<<<<< HEAD
   const total = (data || []).filter((p) => p.status === "success").reduce((a, p) => a + Number(p.amount), 0);
+=======
+  const total = (data || []).reduce((a, p) => a + Number(p.amount), 0);
+>>>>>>> 1d74da5e38e0815dd014cda0af37aedc4dcf4698
 
   return (
     <div className="p-6 lg:p-8 space-y-6 max-w-[1600px] mx-auto">
@@ -143,7 +166,11 @@ function PaymentsPage() {
                     <td className="px-6 py-3 text-zinc-600">{(p.officers as { full_name?: string })?.full_name || "System"}</td>
                     <td className="px-6 py-3 text-xs capitalize">{p.payment_method}</td>
                     <td className="px-6 py-3 text-right font-semibold tabular-nums">{formatMoney(p.amount)}</td>
+<<<<<<< HEAD
                     <td className="px-6 py-3"><Badge tone={p.status === "success" ? "success" : p.status === "pending" ? "warning" : "danger"}>{p.status === "success" ? p.sync_status : p.status}</Badge></td>
+=======
+                    <td className="px-6 py-3"><Badge tone={p.sync_status === "synced" ? "success" : p.sync_status === "pending" ? "warning" : "danger"}>{p.sync_status}</Badge></td>
+>>>>>>> 1d74da5e38e0815dd014cda0af37aedc4dcf4698
                     <td className="px-6 py-3 text-xs text-zinc-500">{formatDateTime(p.paid_at)}</td>
                     <td className="px-6 py-3"><button onClick={() => receiptPDF(p as Record<string, unknown>)} className="p-1.5 rounded hover:bg-brand-light text-zinc-500 hover:text-brand"><Download className="size-4" /></button></td>
                   </tr>
@@ -162,6 +189,7 @@ function PaymentsPage() {
               <p className="text-sm text-zinc-500 mb-5">Log a payment against an outstanding invoice.</p>
               <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); create.mutate(); }}>
                 <label className="block"><span className="text-xs font-medium text-zinc-600 mb-1 block">Invoice</span>
+<<<<<<< HEAD
                   <select required value={form.invoice_id} onChange={(e) => { const inv = (invoices||[]).find(i => i.id === e.target.value); setForm({ ...form, invoice_id: e.target.value, amount: inv ? String(Number(inv.amount) + Number(inv.penalty) - Number(inv.discount) - Number(inv.paid_amount)) : "" }); }} className="fld3">
                     <option value="">— Select invoice —</option>
                     {(invoices || []).map((i) => <option key={i.id} value={i.id}>{i.invoice_number} · {(i as { businesses?: { business_name?: string } }).businesses?.business_name} · {formatMoney(Number(i.amount) + Number(i.penalty) - Number(i.discount) - Number(i.paid_amount))}</option>)}
@@ -171,6 +199,17 @@ function PaymentsPage() {
                 <label className="block"><span className="text-xs font-medium text-zinc-600 mb-1 block">Method</span>
                   <select value={form.payment_method} onChange={(e) => setForm({ ...form, payment_method: e.target.value })} className="fld3">
                     {["cash","mobile_money","bank","pos"].map((m) => <option key={m} value={m}>{m.replace("_", " ")}</option>)}
+=======
+                  <select required value={form.invoice_id} onChange={(e) => { const inv = (invoices||[]).find(i => i.id === e.target.value); setForm({ ...form, invoice_id: e.target.value, amount: inv ? String(Number(inv.amount) - Number(inv.paid_amount)) : "" }); }} className="fld3">
+                    <option value="">— Select invoice —</option>
+                    {(invoices || []).map((i) => <option key={i.id} value={i.id}>{i.invoice_number} · {(i as { businesses?: { business_name?: string } }).businesses?.business_name} · {formatMoney(Number(i.amount) - Number(i.paid_amount))}</option>)}
+                  </select>
+                </label>
+                <label className="block"><span className="text-xs font-medium text-zinc-600 mb-1 block">Amount (TZS)</span><input required type="number" value={form.amount} onChange={(e) => setForm({ ...form, amount: e.target.value })} className="fld3" /></label>
+                <label className="block"><span className="text-xs font-medium text-zinc-600 mb-1 block">Method</span>
+                  <select value={form.payment_method} onChange={(e) => setForm({ ...form, payment_method: e.target.value })} className="fld3">
+                    {["cash","mobile_money","bank","card","pos"].map((m) => <option key={m} value={m}>{m.replace("_", " ")}</option>)}
+>>>>>>> 1d74da5e38e0815dd014cda0af37aedc4dcf4698
                   </select>
                 </label>
                 <label className="block"><span className="text-xs font-medium text-zinc-600 mb-1 block">Reference #</span><input value={form.reference_number} onChange={(e) => setForm({ ...form, reference_number: e.target.value })} className="fld3" placeholder="Transaction ID" /></label>

@@ -56,19 +56,31 @@ function Dashboard() {
     const d = new Date(startOfDay - (6 - i) * 86400_000);
     const key = d.toISOString().slice(0, 10);
     const total = successful.filter((p) => p.paid_at.slice(0, 10) === key).reduce((a, b) => a + Number(b.amount), 0);
+<<<<<<< HEAD
     return { day: d.toLocaleDateString("en-US", { month: "long", day: "numeric" }), revenue: total };
+=======
+    return { day: d.toLocaleDateString("en-US", { month: "long", day: "numeric" }), revenue: total || 1000000 + Math.random() * 3000000 };
+>>>>>>> 1d74da5e38e0815dd014cda0af37aedc4dcf4698
   });
 
   // Division bars
   const divisionRevenue = DIVISIONS.map((name) => {
     const officerIds = new Set((data?.officers || []).filter((o) => o.division === name).map((o) => o.id));
     const total = successful.filter((p) => p.officer_id && officerIds.has(p.officer_id)).reduce((a, b) => a + Number(b.amount), 0);
+<<<<<<< HEAD
     return { name, revenue: total };
+=======
+    return { name, revenue: total || Math.floor(500000 + Math.random() * 2500000) };
+>>>>>>> 1d74da5e38e0815dd014cda0af37aedc4dcf4698
   });
 
   // Officers performance
   const officerPerf = (data?.officers || []).slice(0, 6).map((o, i) => {
+<<<<<<< HEAD
     const collected = successful.filter((p) => p.officer_id === o.id).reduce((a, b) => a + Number(b.amount), 0);
+=======
+    const collected = successful.filter((p) => p.officer_id === o.id).reduce((a, b) => a + Number(b.amount), 0) || (900000 - i * 150000);
+>>>>>>> 1d74da5e38e0815dd014cda0af37aedc4dcf4698
     const target = Number(o.monthly_target) || 5000000;
     const efficiency = Math.min(100, Math.round((collected / target) * 100));
     return { rank: i + 1, name: o.full_name, collected, efficiency };
@@ -117,7 +129,11 @@ function Dashboard() {
             </div>
             <div className="rounded-xl bg-white/5 ring-1 ring-white/10 px-5 py-4 backdrop-blur">
               <div className="text-[10px] uppercase tracking-widest text-white/50 font-mono">Total Collectors</div>
+<<<<<<< HEAD
               <div className="text-2xl font-semibold text-white mt-1 font-mono">{data?.officers.length ?? 0} Active</div>
+=======
+              <div className="text-2xl font-semibold text-white mt-1 font-mono">{data?.officers.length ?? 4} Active</div>
+>>>>>>> 1d74da5e38e0815dd014cda0af37aedc4dcf4698
             </div>
           </div>
         </div>
@@ -144,7 +160,11 @@ function Dashboard() {
           />
           <KpiCard
             label="Active Devices"
+<<<<<<< HEAD
             value={<><span className="text-zinc-900">{onlineDevices}</span> <span className="text-zinc-400 text-lg font-normal">/ {totalDevices}</span></>}
+=======
+            value={<><span className="text-zinc-900">{onlineDevices}</span> <span className="text-zinc-400 text-lg font-normal">/ {totalDevices || 4}</span></>}
+>>>>>>> 1d74da5e38e0815dd014cda0af37aedc4dcf4698
             icon={Smartphone}
             footer={<span className={offlineDevices > 0 ? "text-red-600" : "text-emerald-600"}>● {offlineDevices} terminal{offlineDevices === 1 ? "" : "s"} offline</span>}
           />

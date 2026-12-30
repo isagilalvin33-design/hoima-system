@@ -3,7 +3,10 @@ import { pageHead } from "@/lib/page-head";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState, useEffect, useRef } from "react";
 import { supabase } from "@/integrations/supabase/client";
+<<<<<<< HEAD
 import { confirmBankTransfer, rejectBankTransfer, submitBankTransfer } from "@/lib/bank-transfers.functions";
+=======
+>>>>>>> 1d74da5e38e0815dd014cda0af37aedc4dcf4698
 import { PageHeader, Card, Badge, Empty, Skeleton } from "@/components/primitives";
 import { formatMoney, formatDateTime } from "@/lib/format";
 import { Plus, Landmark, Check, X, Loader2, RefreshCw, Camera, Image as ImageIcon } from "lucide-react";
@@ -51,12 +54,32 @@ function BankTransfersPage() {
 
   const review = useMutation({
     mutationFn: async ({ id, action, notes }: { id: string; action: "confirmed" | "rejected"; notes?: string }) => {
+<<<<<<< HEAD
       // One atomic call: updates the pending payment the submission already created,
       // so the invoice is credited once and no duplicate payment is inserted.
       if (action === "confirmed") {
         await confirmBankTransfer({ data: { transfer_id: id, notes: notes || null } });
       } else {
         await rejectBankTransfer({ data: { transfer_id: id, notes: notes || null } });
+=======
+      const patch: Record<string, unknown> = { status: action, admin_notes: notes || null, reviewed_by: (await supabase.auth.getUser()).data.user?.id };
+      if (action === "confirmed") patch.confirmed_at = new Date().toISOString();
+      const { error } = await supabase.from("bank_transfers" as never).update(patch as never).eq("id", id);
+      if (error) throw error;
+
+      if (action === "confirmed") {
+        const row = (data || []).find((t) => t.id === id);
+        if (row) {
+          const { error: pErr } = await supabase.from("payments").insert([{
+            amount: row.amount,
+            payment_method: "bank",
+            reference_number: row.transaction_reference,
+            status: "success",
+            sync_status: "synced",
+          }]);
+          if (pErr) throw pErr;
+        }
+>>>>>>> 1d74da5e38e0815dd014cda0af37aedc4dcf4698
       }
     },
     onSuccess: (_d, v) => {
@@ -256,6 +279,7 @@ function SubmitModal({ onClose, onSaved }: { onClose: () => void; onSaved: () =>
         if (upErr) throw upErr;
       }
 
+<<<<<<< HEAD
       // Creates the transfer and its pending payment together.
       await submitBankTransfer({
         data: {
@@ -266,6 +290,20 @@ function SubmitModal({ onClose, onSaved }: { onClose: () => void; onSaved: () =>
           proof_document_url: path,
         },
       });
+=======
+      const { error } = await supabase.from("bank_transfers" as never).insert([{
+        submitted_by: uid || null,
+        account_name: "—",
+        account_number: "—",
+        bank_name: form.bank_name,
+        bank_code: bankCode,
+        transaction_reference: form.transaction_reference.trim(),
+        amount: Number(form.amount),
+        proof_document_url: path,
+        status: "pending",
+      }] as never);
+      if (error) throw error;
+>>>>>>> 1d74da5e38e0815dd014cda0af37aedc4dcf4698
 
       toast.success("Bank transfer submitted — awaiting admin verification");
       onSaved();

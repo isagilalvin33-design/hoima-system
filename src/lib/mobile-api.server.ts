@@ -352,6 +352,7 @@ export async function handleApiPairStatus(request: Request): Promise<Response> {
       throw new ApiError(429, "RATE_LIMITED", "Too many pairing status requests");
     }
 
+<<<<<<< HEAD
     // Read with the service client: the anonymous RPC is refused on some migration
     // states, which left the phone stuck on the pairing screen after approval.
     const { data: ctrl, error: ctrlError } = await supabaseAdmin
@@ -382,6 +383,14 @@ export async function handleApiPairStatus(request: Request): Promise<Response> {
       serialNumber = dev?.serial_number ?? null;
     }
     return jsonOk({ ...row, serial_number: serialNumber }, 200, correlationId);
+=======
+    const anon = getAnonClient();
+    const { data, error } = await anon.rpc("check_pairing_status", { p_code: code });
+    if (error) throw new ApiError(403, "SYSTEM_LOCKED", error.message);
+    const row = Array.isArray(data) ? data[0] : data;
+    if (!row) throw new ApiError(404, "NOT_FOUND", "Pairing code not found");
+    return jsonOk(row, 200, correlationId);
+>>>>>>> 1d74da5e38e0815dd014cda0af37aedc4dcf4698
   });
 }
 

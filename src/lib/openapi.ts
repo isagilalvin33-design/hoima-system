@@ -388,7 +388,10 @@ export const OPENAPI_SPEC = {
           reference_number: { type: ["string", "null"] },
           status: { type: "string" },
           sync_status: { type: "string" },
+<<<<<<< HEAD
           handover_id: { type: ["string", "null"], format: "uuid" },
+=======
+>>>>>>> 1d74da5e38e0815dd014cda0af37aedc4dcf4698
           gps_lat: { type: ["number", "null"] },
           gps_lng: { type: ["number", "null"] },
           verification_token: { type: ["string", "null"] },
